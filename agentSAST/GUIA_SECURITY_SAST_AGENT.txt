@@ -1,0 +1,373 @@
+================================================================================
+                    SECURITY SAST AGENT - GUIA DE USO
+================================================================================
+
+1. QUE ES SECURITY SAST AGENT
+================================================================================
+
+Security SAST Agent es una herramienta de analisis estatico de seguridad (SAST)
+escrita en Python. Su proposito es detectar vulnerabilidades de seguridad en
+codigo fuente de aplicaciones C#, ASP.NET, .NET Core, JavaScript y Razor.
+
+La herramienta combina dos estrategias:
+
+  - Escaneo por patrones (regex): Detecta mas de 50 patrones de vulnerabilidades
+    en archivos .cs, .js, .ts, .cshtml, .razor, .config, .json y .xml de forma
+    rapida y sin dependencias externas.
+
+  - Analisis con LLM (opcional): Envia los hallazgos a un modelo de lenguaje
+    (Ollama local, OpenAI o Anthropic) para confirmar vulnerabilidades reales,
+    descartar falsos positivos, explicar escenarios de explotacion y sugerir
+    correcciones seguras.
+
+El resultado es un reporte en formato Markdown con las vulnerabilidades
+organizadas por severidad, escenarios de explotacion y codigo corregido.
+
+
+2. ESTRUCTURA DEL PROYECTO
+================================================================================
+
+  agentSAST/
+  |-- main.py            Punto de entrada. Menu interactivo paso a paso,
+  |                      argumentos CLI y orquestacion del flujo de auditoria.
+  |-- scanner.py         Motor de deteccion por patrones. Escanea archivos
+  |                      buscando 50+ patrones de vulnerabilidades y detecta
+  |                      mitigaciones de seguridad existentes.
+  |-- analyzer.py        Modulo de integracion con LLMs. Usa litellm para
+  |                      enviar hallazgos a Ollama, OpenAI o Anthropic.
+  |                      Incluye prompts especializados por categoria.
+  |-- reporter.py        Generador de reportes en Markdown con resumen
+  |                      ejecutivo, vulnerabilidades detalladas, escenarios
+  |                      de explotacion y recomendaciones.
+  |-- config.json        Archivo de configuracion persistente (se crea
+  |                      automaticamente al usar el menu interactivo).
+  |-- requirements.txt   Dependencias de Python.
+
+
+3. CATEGORIAS DE VULNERABILIDADES DETECTADAS
+================================================================================
+
+3.1 SECRETS & CONFIGURATION EXPOSURE
+------------------------------------
+  - Passwords hardcodeados en codigo
+  - API keys y tokens embebidos
+  - Connection strings con credenciales
+  - Credenciales de AWS (AKIA...), Azure, GCP
+  - Llaves privadas (PEM blocks)
+  - JWT secrets hardcodeados
+  - OAuth client secrets
+  - Logging de datos sensibles
+  - SSL validation deshabilitada
+  - CORS configurado para permitir cualquier origen
+  - Debug habilitado en produccion
+  - CustomErrors deshabilitado
+
+3.2 AUTHENTICATION & AUTHORIZATION
+----------------------------------
+  - Controllers sin [Authorize]
+  - [AllowAnonymous] en endpoints sensibles
+  - JWT sin validacion de expiracion
+  - JWT aceptando algoritmo 'none'
+  - IDOR (acceso a recursos sin validar ownership)
+  - Verificaciones de rol comentadas/bypaseadas
+  - Credenciales hardcodeadas para autenticacion
+
+3.3 INPUT VALIDATION & INJECTION
+--------------------------------
+  SQL Injection:
+    - Concatenacion de strings en queries SQL
+    - String.Format con SQL
+    - ExecuteSqlRaw/FromSqlRaw con input dinamico
+    - LINQ dinamico vulnerable
+    - Stored procedures con parametros concatenados
+
+  XSS (Cross-Site Scripting):
+    - Html.Raw() en Razor
+    - innerHTML con datos no sanitizados
+    - document.write con input dinamico
+    - eval() en JavaScript
+    - jQuery .html() con datos no seguros
+    - Response.Write sin encoding
+
+  Command Injection:
+    - Process.Start con argumentos dinamicos
+    - cmd.exe / powershell con input concatenado
+    - exec/spawn en Node.js con input de usuario
+
+  Path Traversal:
+    - File.Read/Write/Open con path no validado
+    - Path.Combine con input de usuario
+    - Directory operations con paths dinamicos
+
+  Unsafe Deserialization:
+    - BinaryFormatter.Deserialize
+    - JavaScriptSerializer sin type binding
+    - Newtonsoft con TypeNameHandling.All/Auto
+    - XmlSerializer con tipo dinamico
+
+  XML External Entity (XXE):
+    - XmlReader sin DTD deshabilitado
+    - XmlDocument sin XmlResolver null
+
+  Otros:
+    - LDAP Injection
+    - Template Injection (RazorEngine)
+    - ReDoS (regex vulnerables a DoS)
+
+3.4 CRYPTOGRAPHIC MISUSE
+------------------------
+  - MD5 para passwords (debil)
+  - SHA1 para passwords (debil)
+  - DES/3DES (algoritmos obsoletos)
+  - IV hardcodeado
+  - Encryption key hardcodeada
+  - Modo ECB (inseguro)
+  - System.Random para tokens (usar RNGCryptoServiceProvider)
+
+
+4. MITIGACIONES RECONOCIDAS
+================================================================================
+
+El scanner NO reporta hallazgos si detecta protecciones existentes:
+
+  SQL Injection:
+    - SqlParameter, AddWithValue, Parameters.Add
+    - Parametros nombrados (@param)
+
+  XSS:
+    - Html.Encode, HttpUtility.HtmlEncode
+    - AntiXss library
+
+  Path Traversal:
+    - Path.GetFileName, Path.GetFullPath
+    - Whitelists de extensiones
+
+  CSRF:
+    - [ValidateAntiForgeryToken]
+
+  Auth:
+    - [Authorize] attribute
+
+  XXE:
+    - DtdProcessing.Prohibit
+    - XmlResolver = null
+
+
+5. REQUISITOS PREVIOS (INSTALACION)
+================================================================================
+
+5.1 Python
+----------
+Se requiere Python 3.8 o superior instalado en el sistema.
+
+Verificar instalacion:
+  python --version
+
+5.2 Dependencias de Python
+--------------------------
+El proyecto tiene una unica dependencia externa: litellm (solo necesaria si
+se va a usar analisis con LLM).
+
+Instalar dependencias:
+  cd C:\ruta\a\agentSAST
+  pip install -r requirements.txt
+
+5.3 Proveedores de LLM (opcionales)
+------------------------------------
+  a) Ollama (local, gratuito):
+     - Instalar desde: https://ollama.com
+     - Descargar un modelo: ollama pull deepcoder:14b
+     - Ollama debe estar corriendo al ejecutar el agente
+
+  b) OpenAI (nube, requiere API key):
+     - Configurar: set OPENAI_API_KEY=tu-clave
+
+  c) Anthropic (nube, requiere API key):
+     - Configurar: set ANTHROPIC_API_KEY=tu-clave
+
+
+6. COMO EJECUTAR
+================================================================================
+
+6.1 Modo interactivo (recomendado)
+----------------------------------
+  python main.py
+
+  El programa guia paso a paso:
+    1. Seleccionar directorio a escanear
+    2. Elegir proveedor de LLM (ollama/openai/anthropic/ninguno)
+    3. Seleccionar modelo
+    4. Definir extensiones de archivo
+    5. Elegir categorias de vulnerabilidades
+    6. Ejecutar analisis
+
+6.2 Con configuracion guardada
+------------------------------
+  python main.py
+
+  Si existe config.json, pregunta si usar la configuracion guardada.
+
+6.3 Modo linea de comandos (avanzado)
+--------------------------------------
+  Escaneo sin LLM (solo patrones):
+    python main.py --path C:\MiProyecto --no-llm
+
+  Escaneo con Ollama:
+    python main.py --path C:\MiProyecto --provider ollama --model ollama/deepcoder:14b
+
+  Escaneo con OpenAI:
+    python main.py --path C:\MiProyecto --provider openai --model gpt-4o
+
+  Escaneo con Anthropic:
+    python main.py --path C:\MiProyecto --provider anthropic --model claude-sonnet-4-20250514
+
+  Argumentos CLI:
+    -p, --path        Directorio a escanear
+    -m, --model       Modelo de LLM
+    --provider        Proveedor: ollama, openai, anthropic
+    --api-base        URL base de la API (opcional)
+    -o, --output      Ruta del reporte de salida
+    -e, --extensions  Extensiones a escanear
+    --no-llm          Solo scanner, sin LLM
+    --interactive     Forzar menu interactivo
+
+
+7. FLUJO DE EJECUCION
+================================================================================
+
+  ETAPA 1 - ESCANEO (scanner.py)
+  +-----------------------------------------------------------------+
+  | Recorre recursivamente el directorio especificado               |
+  | Filtra archivos por extension                                   |
+  | Aplica 50+ patrones de vulnerabilidades                         |
+  | Detecta mitigaciones de seguridad existentes                    |
+  | Captura 7 lineas de contexto antes y despues                    |
+  | Resultado: lista de hallazgos con metadatos                     |
+  +-----------------------------------------------------------------+
+                              |
+                              v
+  ETAPA 2 - ANALISIS (analyzer.py) [opcional]
+  +-----------------------------------------------------------------+
+  | Envia cada hallazgo al modelo LLM seleccionado                  |
+  | Usa prompts especializados por categoria:                       |
+  |   - Secrets & Configuration                                     |
+  |   - Authentication & Authorization                              |
+  |   - Input Validation & Injection                                |
+  |   - Cryptographic Misuse                                        |
+  | El LLM analiza:                                                 |
+  |   - Si es una vulnerabilidad REAL y explotable                  |
+  |   - Severidad: Critical, High, Medium, Low, False_Positive      |
+  |   - Escenario de explotacion realista                           |
+  |   - Data flow (source -> sink)                                  |
+  |   - Codigo corregido                                            |
+  |   - Referencias (CWE, OWASP)                                    |
+  +-----------------------------------------------------------------+
+                              |
+                              v
+  ETAPA 3 - REPORTE (reporter.py)
+  +-----------------------------------------------------------------+
+  | Genera documento Markdown con:                                  |
+  |   - Resumen ejecutivo con conteo por severidad                  |
+  |   - Risk Score calculado                                        |
+  |   - Vulnerabilidades detalladas por categoria                   |
+  |   - Escenarios de explotacion                                   |
+  |   - Codigo vulnerable vs corregido                              |
+  |   - Referencias CWE/OWASP                                       |
+  |   - Estadisticas por archivo                                    |
+  |   - Recomendaciones especificas por categoria                   |
+  +-----------------------------------------------------------------+
+
+
+8. FORMATO DEL REPORTE
+================================================================================
+
+El reporte generado (REPORTE_SEGURIDAD.md) incluye:
+
+  1. HEADER
+     - Fecha, directorio, modelo usado
+     - Totales de vulnerabilidades
+
+  2. RESUMEN EJECUTIVO
+     - Tabla de vulnerabilidades por severidad
+     - Tabla por categoria
+     - Risk Score con nivel de riesgo (Critico/Alto/Medio/Bajo)
+
+  3. VULNERABILIDADES DETALLADAS
+     Por cada vulnerabilidad:
+     - Severidad con badge de color
+     - Archivo y linea
+     - Categoria y patron detectado
+     - Link a CWE
+     - Codigo vulnerable con contexto
+     - Analisis detallado
+     - Escenario de explotacion
+     - Solucion recomendada con codigo
+
+  4. RESUMEN POR ARCHIVO
+     - Cantidad de vulnerabilidades por archivo
+     - Severidad maxima por archivo
+
+  5. FALSOS POSITIVOS
+     - Lista de hallazgos descartados por el LLM
+
+  6. RECOMENDACIONES
+     - Especificas por categoria detectada
+     - Buenas practicas generales
+
+  7. REFERENCIAS
+     - Links a OWASP Top 10
+     - CWE Top 25
+     - Microsoft Secure Coding Guidelines
+
+
+9. SEVERIDADES
+================================================================================
+
+  Critical  - Vulnerabilidad directamente explotable con alto impacto
+              (RCE, data breach, bypass de autenticacion)
+
+  High      - Explotable con impacto significativo
+              (exposicion de datos, escalacion de privilegios)
+
+  Medium    - Explotable bajo condiciones especificas o impacto moderado
+
+  Low       - Issue menor de seguridad o requiere acceso interno
+
+  False_Positive - El LLM determino que no es una vulnerabilidad real
+
+
+10. EJEMPLO DE USO RAPIDO
+================================================================================
+
+  Paso 1: Abrir terminal en el directorio del agente
+    cd C:\ruta\a\agentSAST
+
+  Paso 2: Instalar dependencias (solo primera vez)
+    pip install -r requirements.txt
+
+  Paso 3: Ejecutar escaneo rapido sin LLM
+    python main.py --path C:\MiProyecto --no-llm -o reporte.md
+
+  Paso 4: Revisar el reporte generado
+    El archivo reporte.md contiene todas las vulnerabilidades potenciales
+    organizadas por categoria con recomendaciones.
+
+
+11. NOTAS IMPORTANTES
+================================================================================
+
+  - El modo scanner-only (--no-llm) es mas rapido pero genera mas falsos
+    positivos. Se recomienda usar LLM para reducir ruido.
+
+  - Los hallazgos marcados como NEEDS_REVIEW requieren revision manual.
+
+  - El scanner ignora directorios: bin, obj, node_modules, .git, .vs,
+    packages, debug, release, TestResults, .nuget, artifacts
+
+  - Los patrones de seguridad estan optimizados para C#, ASP.NET y JavaScript
+    pero pueden generar algunos falsos positivos en casos edge.
+
+  - Para mejor precision, usar modelos grandes (GPT-4o, Claude Sonnet,
+    deepcoder:14b o superior).
+
+================================================================================

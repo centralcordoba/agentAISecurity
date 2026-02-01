@@ -1,0 +1,17 @@
+{
+  "path": "C:\\repositories\\MiProyecto",
+  "provider": "none",
+  "model": null,
+  "api_base": null,
+  "extensions": [
+    ".cs",
+    ".js",
+    ".ts",
+    ".cshtml",
+    ".razor",
+    ".config"
+  ],
+  "categories": null,
+  "output": "C:\\repositories\\MiProyecto\\REPORTE_SEGURIDAD.md",
+  "no_llm": true
+}
